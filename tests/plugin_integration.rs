@@ -1,5 +1,5 @@
 use openidea_plugin_plantuml::config::{
-    PluginSettings, RenderBackendKind, RenderFormat, RenderMode,
+    HostPathStyle, PluginSettings, RenderBackendKind, RenderFormat, RenderMode,
 };
 use openidea_plugin_plantuml::host::{
     EditorDocument, HostError, HttpResponse, MockHost, ProcessResponse,
@@ -108,6 +108,7 @@ fn local_backend_passes_dot_path_and_sanitizes_svg_before_injection() {
         ..PluginSettings::default()
     };
     let host = MockHost::new(settings);
+    host.set_host_path_style(HostPathStyle::Windows);
     let mut plugin = PlantUmlPlugin::new();
 
     let unsafe_svg = r#"<svg xmlns="http://www.w3.org/2000/svg" onload="evil()">
@@ -218,6 +219,7 @@ fn server_mode_reports_explicit_degradation_on_timeout_and_non_200() {
         ..PluginSettings::default()
     };
     let host = MockHost::new(settings);
+    host.set_host_path_style(HostPathStyle::Windows);
     let mut plugin = PlantUmlPlugin::new();
 
     // Timeout case
@@ -326,6 +328,8 @@ fn rejects_relative_and_traversal_java_and_dot_paths_before_starting_java() {
         "tools/plantuml.jar",
         "../plantuml.jar",
         "C:plantuml.jar",
+        "C:/tools/plantuml.jar",
+        r"C:\tools\plantuml.jar",
         "/opt/../evil/plantuml.jar",
         r"\\server\share\plantuml.jar",
     ] {
@@ -345,11 +349,19 @@ fn rejects_relative_and_traversal_java_and_dot_paths_before_starting_java() {
         let msgs = parse_view_messages(&host);
         assert!(msgs.iter().any(|m| matches!(
             m,
-            HostToWebMessage::RenderError { message, .. } if message.contains("Rejected relative or untrusted")
+            HostToWebMessage::RenderError { message, .. } if message.contains("Rejected relative, OS-mismatched, or untrusted")
         )));
     }
 
-    for bad_dot in ["dot", "./dot", "../bin/dot", r"C:dot.exe", "/usr/bin/../evil/dot"] {
+    for bad_dot in [
+        "dot",
+        "./dot",
+        "../bin/dot",
+        r"C:dot.exe",
+        "/usr/bin/../evil/dot",
+        "C:/Graphviz/bin/dot.exe",
+        r"C:\Graphviz\bin\dot.exe",
+    ] {
         let settings = PluginSettings {
             render_mode: RenderMode::Local,
             plantuml_jar_path: "/usr/local/share/plantuml.jar".to_string(),
@@ -367,9 +379,35 @@ fn rejects_relative_and_traversal_java_and_dot_paths_before_starting_java() {
         let msgs = parse_view_messages(&host);
         assert!(msgs.iter().any(|m| matches!(
             m,
-            HostToWebMessage::RenderError { message, .. } if message.contains("Rejected relative or untrusted `dotPath`")
+            HostToWebMessage::RenderError { message, .. } if message.contains("Rejected relative, OS-mismatched, or untrusted `dotPath`")
         )));
     }
+
+    // Also verify Windows host rejects POSIX `/...` paths and Unknown host fails closed.
+    let win_host = MockHost::new(PluginSettings {
+        render_mode: RenderMode::Local,
+        plantuml_jar_path: "/usr/local/share/plantuml.jar".to_string(),
+        ..PluginSettings::default()
+    });
+    win_host.set_host_path_style(HostPathStyle::Windows);
+    let mut plugin = PlantUmlPlugin::new();
+    plugin.render_immediately(&win_host, sample_doc(1, "@startuml\nA -> B\n@enduml"));
+    assert!(
+        win_host.recorded_process_calls().is_empty(),
+        "Windows host must reject POSIX /... JAR path"
+    );
+
+    let unknown_host = MockHost::new(PluginSettings {
+        render_mode: RenderMode::Local,
+        plantuml_jar_path: "/usr/local/share/plantuml.jar".to_string(),
+        ..PluginSettings::default()
+    });
+    unknown_host.set_host_path_style(HostPathStyle::Unknown);
+    plugin.render_immediately(&unknown_host, sample_doc(1, "@startuml\nA -> B\n@enduml"));
+    assert!(
+        unknown_host.recorded_process_calls().is_empty(),
+        "Unknown host path style must fail closed without starting Java"
+    );
 }
 
 #[test]
@@ -488,4 +526,97 @@ fn sdk_bridge_rejects_relative_jar_without_spawning_java() {
         sdk_host.process_runs().is_empty(),
         "relative plantumlJarPath must never spawn java in the project root"
     );
+}
+
+#[test]
+fn sdk_bridge_rejects_os_mismatched_jar_and_dot_paths_on_posix_and_windows_projects() {
+    use openidea_plugin::mock::MockHost as SdkMockHost;
+    use openidea_plugin::{Context, Event, Plugin};
+    use openidea_plugin_plantuml::openidea_bridge::OpenIdeaPlantUml;
+
+    // Case 1: POSIX project `/work/demo` with Windows-style `C:/tools/plantuml.jar`
+    // must record ZERO process calls (cannot execute `/work/demo/C:/tools/plantuml.jar`).
+    {
+        let sdk_host = SdkMockHost::install().with_capabilities(&[
+            "project.read",
+            "editor.read",
+            "events",
+            "storage",
+            "process:java",
+        ]);
+        sdk_host.set_project_root(Some("/work/demo"));
+        sdk_host.set_setting("renderMode", r#""local""#);
+        sdk_host.set_setting("plantumlJarPath", r#""C:/tools/plantuml.jar""#);
+
+        let diagram_path = "/work/demo/arch.puml";
+        sdk_host.add_file(diagram_path, "@startuml\nA -> B\n@enduml");
+        sdk_host.open_editor(diagram_path, "plantuml", "@startuml\nA -> B\n@enduml", &[]);
+
+        let mut plugin = OpenIdeaPlantUml::default();
+        plugin.activate(&Context::default()).expect("activate succeeds");
+        let inv = sdk_host.invocation();
+        plugin.handle_events(&[Event::FileOpened(diagram_path.to_string())], &inv);
+
+        assert!(
+            sdk_host.process_runs().is_empty(),
+            "POSIX project /work/demo must reject Windows-style C:/tools/plantuml.jar without starting Java"
+        );
+    }
+
+    // Case 2: POSIX project `/work/demo` with valid POSIX JAR but Windows-style `dotPath`
+    {
+        let sdk_host = SdkMockHost::install().with_capabilities(&[
+            "project.read",
+            "editor.read",
+            "events",
+            "storage",
+            "process:java",
+        ]);
+        sdk_host.set_project_root(Some("/work/demo"));
+        sdk_host.set_setting("renderMode", r#""local""#);
+        sdk_host.set_setting("plantumlJarPath", r#""/usr/local/share/plantuml.jar""#);
+        sdk_host.set_setting("dotPath", r#""C:/Graphviz/bin/dot.exe""#);
+
+        let diagram_path = "/work/demo/arch.puml";
+        sdk_host.add_file(diagram_path, "@startuml\nA -> B\n@enduml");
+        sdk_host.open_editor(diagram_path, "plantuml", "@startuml\nA -> B\n@enduml", &[]);
+
+        let mut plugin = OpenIdeaPlantUml::default();
+        plugin.activate(&Context::default()).expect("activate succeeds");
+        let inv = sdk_host.invocation();
+        plugin.handle_events(&[Event::FileOpened(diagram_path.to_string())], &inv);
+
+        assert!(
+            sdk_host.process_runs().is_empty(),
+            "POSIX project /work/demo must reject Windows-style dotPath without starting Java"
+        );
+    }
+
+    // Case 3: Windows project `C:\work\demo` with POSIX-style `/opt/plantuml.jar`
+    {
+        let sdk_host = SdkMockHost::install().with_capabilities(&[
+            "project.read",
+            "editor.read",
+            "events",
+            "storage",
+            "process:java",
+        ]);
+        sdk_host.set_project_root(Some(r"C:\work\demo"));
+        sdk_host.set_setting("renderMode", r#""local""#);
+        sdk_host.set_setting("plantumlJarPath", r#""/opt/plantuml.jar""#);
+
+        let diagram_path = r"C:\work\demo\arch.puml";
+        sdk_host.add_file(diagram_path, "@startuml\nA -> B\n@enduml");
+        sdk_host.open_editor(diagram_path, "plantuml", "@startuml\nA -> B\n@enduml", &[]);
+
+        let mut plugin = OpenIdeaPlantUml::default();
+        plugin.activate(&Context::default()).expect("activate succeeds");
+        let inv = sdk_host.invocation();
+        plugin.handle_events(&[Event::FileOpened(diagram_path.to_string())], &inv);
+
+        assert!(
+            sdk_host.process_runs().is_empty(),
+            "Windows project must reject POSIX /opt/plantuml.jar without starting Java"
+        );
+    }
 }

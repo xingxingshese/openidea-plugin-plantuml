@@ -17,7 +17,7 @@ use openidea_plugin::{
 use serde_json::Value;
 
 use crate::completion::CompletionKind;
-use crate::config::{PluginSettings, RenderMode};
+use crate::config::{HostPathStyle, PluginSettings, RenderMode};
 use crate::host::{
     EditorDocument, HostBridge, HostError, HttpRequest, HttpResponse, NotificationLevel,
     ProcessRequest, ProcessResponse,
@@ -267,6 +267,39 @@ impl HostBridge for OpenIdeaHost<'_> {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0)
+    }
+
+    fn host_path_style(&self) -> HostPathStyle {
+        // Prefer the active project's absolute root because `project.run_process("java", ...)`
+        // executes on that project's machine (including remote SSH hosts).
+        if let Some(project) = self.ctx.project()
+            && let Ok(root) = project.root()
+        {
+            let style = HostPathStyle::detect_from_absolute_path(&root);
+            if style != HostPathStyle::Unknown {
+                return style;
+            }
+        }
+
+        if let Ok(projects) = sdk_host::projects() {
+            for project in projects {
+                if let Ok(root) = project.root() {
+                    let style = HostPathStyle::detect_from_absolute_path(&root);
+                    if style != HostPathStyle::Unknown {
+                        return style;
+                    }
+                }
+            }
+        }
+
+        if let Ok(plugin_dir) = sdk_host::fs::plugin_dir() {
+            let style = HostPathStyle::detect_from_absolute_path(&plugin_dir);
+            if style != HostPathStyle::Unknown {
+                return style;
+            }
+        }
+
+        HostPathStyle::Unknown
     }
 }
 

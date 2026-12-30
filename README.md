@@ -20,7 +20,7 @@ An **OpenIDEA** WebAssembly Component (`wasm32-wasip2`) plugin inspired by Intel
   - `project.read`, `editor.read`, `events`: Read open PlantUML diagrams and react to PlantUML file/editor/settings events (subscriptions for `document-changed`, `file-opened`, and `file-saved` are scoped to `*.puml`, `*.plantuml`, `*.iuml`, `*.wsd`, and handlers verify the file's actual language or extension before reading or rendering).
   - `storage`: Persist one-click Server fallback mode override across idle reclaim.
 - **Optional**:
-  - `process:java`: Run local `java -jar <plantumlJarPath>` rendering. Relative paths, `..` traversal, and UNC shares are rejected for both `plantumlJarPath` and `dotPath` so opening another project cannot execute a project-local JAR or binary.
+  - `process:java`: Run local `java -jar <plantumlJarPath>` rendering. Both `plantumlJarPath` and `dotPath` are validated against the execution host's OS path style (inferred from the absolute project root, with fail-closed behavior if ambiguous): relative paths, OS-mismatched paths (such as `C:/tools/plantuml.jar` on Linux/macOS or `/opt/plantuml.jar` on Windows), `..` traversal, and UNC shares are rejected before starting `java`.
   - `net:plantuml.com`, `net:*.plantuml.com`, `net:setting:serverUrl`, `net.http:setting:serverUrl`: Render diagrams via the public or user-configured PlantUML Server.
   - `project.write`: Write exported `.svg` files directly alongside the `.puml` source inside the open project. Without this grant, SVG export degrades cleanly to the native Save File dialog (`window.openidea.saveFile`).
 

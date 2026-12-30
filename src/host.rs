@@ -3,7 +3,7 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::Value;
 
-use crate::config::PluginSettings;
+use crate::config::{HostPathStyle, PluginSettings};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditorDocument {
@@ -88,14 +88,16 @@ pub trait HostBridge {
     fn post_view_message(&self, view_id: &str, payload: &str) -> Result<(), HostError>;
     fn show_notification(&self, level: NotificationLevel, message: &str);
     fn now_ms(&self) -> u64;
+    fn host_path_style(&self) -> HostPathStyle;
 }
 
 /// Deterministic in-memory mock host for unit and integration testing without OpenIDEA runtime.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct MockHost {
     settings: RefCell<PluginSettings>,
     active_editor: RefCell<Option<EditorDocument>>,
     now: RefCell<u64>,
+    host_path_style: RefCell<HostPathStyle>,
     process_queue: RefCell<VecDeque<Result<ProcessResponse, HostError>>>,
     http_queue: RefCell<VecDeque<Result<HttpResponse, HostError>>>,
     process_calls: RefCell<Vec<ProcessRequest>>,
@@ -105,12 +107,34 @@ pub struct MockHost {
     notifications: RefCell<Vec<(NotificationLevel, String)>>,
 }
 
+impl Default for MockHost {
+    fn default() -> Self {
+        Self {
+            settings: RefCell::new(PluginSettings::default()),
+            active_editor: RefCell::new(None),
+            now: RefCell::new(0),
+            host_path_style: RefCell::new(HostPathStyle::Posix),
+            process_queue: RefCell::new(VecDeque::new()),
+            http_queue: RefCell::new(VecDeque::new()),
+            process_calls: RefCell::new(Vec::new()),
+            http_calls: RefCell::new(Vec::new()),
+            written_files: RefCell::new(HashMap::new()),
+            view_messages: RefCell::new(Vec::new()),
+            notifications: RefCell::new(Vec::new()),
+        }
+    }
+}
+
 impl MockHost {
     pub fn new(settings: PluginSettings) -> Self {
         Self {
             settings: RefCell::new(settings),
             ..Self::default()
         }
+    }
+
+    pub fn set_host_path_style(&self, style: HostPathStyle) {
+        *self.host_path_style.borrow_mut() = style;
     }
 
     pub fn set_settings(&self, settings: PluginSettings) {
@@ -235,5 +259,9 @@ impl HostBridge for MockHost {
 
     fn now_ms(&self) -> u64 {
         *self.now.borrow()
+    }
+
+    fn host_path_style(&self) -> HostPathStyle {
+        *self.host_path_style.borrow()
     }
 }

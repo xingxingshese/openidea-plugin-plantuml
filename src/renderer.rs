@@ -94,34 +94,39 @@ fn render_local(
         });
     }
 
-    if !settings.has_trusted_local_jar() {
+    let host_style = host.host_path_style();
+
+    if !settings.has_trusted_local_jar(host_style) {
         return Err(RenderFailure {
-            message: "Rejected relative or untrusted `plantumlJarPath` before launching Java."
+            message: "Rejected relative, OS-mismatched, or untrusted `plantumlJarPath` before launching Java."
                 .to_string(),
             details: Some(format!(
-                "Configured `plantumlJarPath` ('{}') is not a trusted absolute local path. Relative paths, `..` traversal, and network shares are refused to prevent executing project-local JARs.",
-                settings.plantuml_jar_path
+                "Configured `plantumlJarPath` ('{}') is not a trusted absolute path for the {} execution host. Relative paths, OS-mismatched styles (such as Windows `C:/...` on POSIX or POSIX `/...` on Windows), `..` traversal, and network shares are refused to prevent executing project-local JARs.",
+                settings.plantuml_jar_path,
+                host_style.label()
             )),
             backend: RenderBackendKind::Local,
             can_switch_to_server: allow_server_switch,
             degradation_hint: Some(
-                "Configure an absolute local path (e.g. /usr/local/share/plantuml.jar or C:\\tools\\plantuml.jar) in Settings -> PlantUML."
+                "Configure an absolute local path matching your execution host OS (e.g. /usr/local/share/plantuml.jar on Linux/macOS or C:\\tools\\plantuml.jar on Windows) in Settings -> PlantUML."
                     .to_string(),
             ),
         });
     }
 
-    if settings.has_dot_path() && !settings.has_trusted_dot_path() {
+    if settings.has_dot_path() && !settings.has_trusted_dot_path(host_style) {
         return Err(RenderFailure {
-            message: "Rejected relative or untrusted `dotPath` before launching Java.".to_string(),
+            message: "Rejected relative, OS-mismatched, or untrusted `dotPath` before launching Java."
+                .to_string(),
             details: Some(format!(
-                "Configured `dotPath` ('{}') is not a trusted absolute local path. Relative paths, `..` traversal, and network shares are refused to prevent executing project-local binaries.",
-                settings.dot_path
+                "Configured `dotPath` ('{}') is not a trusted absolute path for the {} execution host. Relative paths, OS-mismatched styles, `..` traversal, and network shares are refused to prevent executing project-local binaries.",
+                settings.dot_path,
+                host_style.label()
             )),
             backend: RenderBackendKind::Local,
             can_switch_to_server: allow_server_switch,
             degradation_hint: Some(
-                "Configure an absolute local path to the Graphviz `dot` executable (e.g. /usr/bin/dot or C:\\Graphviz\\bin\\dot.exe), or leave `dotPath` empty."
+                "Configure an absolute local path to the Graphviz `dot` executable matching your execution host OS (e.g. /usr/bin/dot or C:\\Graphviz\\bin\\dot.exe), or leave `dotPath` empty."
                     .to_string(),
             ),
         });

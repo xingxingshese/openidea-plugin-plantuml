@@ -135,12 +135,12 @@ impl PluginSettings {
         !self.dot_path.trim().is_empty()
     }
 
-    pub fn has_trusted_local_jar(&self) -> bool {
-        is_trusted_absolute_path(&self.plantuml_jar_path)
+    pub fn has_trusted_local_jar(&self, host_style: HostPathStyle) -> bool {
+        is_trusted_absolute_path_for_host(&self.plantuml_jar_path, host_style)
     }
 
-    pub fn has_trusted_dot_path(&self) -> bool {
-        is_trusted_absolute_path(&self.dot_path)
+    pub fn has_trusted_dot_path(&self, host_style: HostPathStyle) -> bool {
+        is_trusted_absolute_path_for_host(&self.dot_path, host_style)
     }
 
     pub fn is_valid_server_url(&self) -> bool {
@@ -149,15 +149,61 @@ impl PluginSettings {
     }
 }
 
-/// Validates that a configured executable or JAR path is a trusted absolute local path.
+/// Path syntax of the execution host where `java` runs (local desktop or remote SSH host).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostPathStyle {
+    /// Linux / macOS / Unix execution host: absolute paths start with `/` and never use Windows drive letters or `\`.
+    Posix,
+    /// Windows execution host: absolute paths start with `<Drive>:\` or `<Drive>:/`.
+    Windows,
+    /// Execution host style could not be determined unambiguously (fail closed).
+    Unknown,
+}
+
+impl HostPathStyle {
+    /// Infers the host path style from an authoritative absolute host path (such as `Project::root()`).
+    pub fn detect_from_absolute_path(raw: &str) -> Self {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
+            return Self::Unknown;
+        }
+        if is_windows_drive_absolute_prefix(trimmed) {
+            Self::Windows
+        } else if trimmed.starts_with('/') && !trimmed.contains('\\') {
+            Self::Posix
+        } else {
+            Self::Unknown
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Posix => "POSIX (Linux/macOS)",
+            Self::Windows => "Windows",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+fn is_windows_drive_absolute_prefix(trimmed: &str) -> bool {
+    let bytes = trimmed.as_bytes();
+    bytes.len() >= 4
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+}
+
+/// Validates that a configured executable or JAR path is a trusted absolute local path
+/// matching the execution host's OS path style (`host_style`).
 ///
 /// Rejects:
-/// - empty paths
-/// - relative paths (`plantuml.jar`, `./plantuml.jar`, `tools/plantuml.jar`)
-/// - Windows drive-relative paths (`C:plantuml.jar`) and root-relative paths (`\plantuml.jar`)
+/// - empty paths or ASCII control characters
 /// - UNC / network share paths (`\\server\share\...`, `//server/share/...`)
-/// - paths containing `..` parent traversal segments or ASCII control characters
-pub fn is_trusted_absolute_path(raw: &str) -> bool {
+/// - relative paths (`plantuml.jar`, `./plantuml.jar`, `tools/plantuml.jar`, `C:plantuml.jar`, `\plantuml.jar`)
+/// - `.` and `..` traversal segments
+/// - OS-mismatched paths (e.g. `C:/tools/plantuml.jar` on a POSIX host, or `/opt/plantuml.jar` on a Windows host)
+/// - any path when `host_style` is `HostPathStyle::Unknown` (fail closed)
+pub fn is_trusted_absolute_path_for_host(raw: &str, host_style: HostPathStyle) -> bool {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return false;
@@ -165,46 +211,55 @@ pub fn is_trusted_absolute_path(raw: &str) -> bool {
     if trimmed.chars().any(|c| c.is_control()) {
         return false;
     }
-
-    let bytes = trimmed.as_bytes();
-
-    // Reject UNC / network paths (`\\server\...` or `//server/...`).
     if trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
         return false;
     }
 
-    let is_posix_abs = bytes[0] == b'/' && bytes.len() > 1;
-    let is_windows_abs = bytes.len() >= 4
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'\\' || bytes[2] == b'/');
-
-    if !is_posix_abs && !is_windows_abs {
-        return false;
-    }
-
-    let remainder = if is_windows_abs {
-        &trimmed[3..]
-    } else {
-        &trimmed[1..]
-    };
-
-    if remainder.trim().is_empty() {
-        return false;
-    }
-
-    let mut has_component = false;
-    for segment in remainder.split(['/', '\\']) {
-        if segment.is_empty() {
-            continue;
+    match host_style {
+        HostPathStyle::Posix => {
+            // On POSIX, backslashes and Windows drive prefixes (e.g. `C:/...`) are relative paths!
+            if !trimmed.starts_with('/') || trimmed.contains('\\') {
+                return false;
+            }
+            let remainder = &trimmed[1..];
+            if remainder.trim().is_empty() {
+                return false;
+            }
+            let mut has_component = false;
+            for segment in remainder.split('/') {
+                if segment.is_empty() {
+                    continue;
+                }
+                if segment == "." || segment == ".." {
+                    return false;
+                }
+                has_component = true;
+            }
+            has_component
         }
-        if segment == ".." || segment == "." {
-            return false;
+        HostPathStyle::Windows => {
+            // On Windows, `/opt/plantuml.jar` is drive-relative and `\plantuml.jar` lacks a drive letter.
+            if !is_windows_drive_absolute_prefix(trimmed) {
+                return false;
+            }
+            let remainder = &trimmed[3..];
+            if remainder.trim().is_empty() {
+                return false;
+            }
+            let mut has_component = false;
+            for segment in remainder.split(['/', '\\']) {
+                if segment.is_empty() {
+                    continue;
+                }
+                if segment == "." || segment == ".." {
+                    return false;
+                }
+                has_component = true;
+            }
+            has_component
         }
-        has_component = true;
+        HostPathStyle::Unknown => false,
     }
-
-    has_component
 }
 
 #[cfg(test)]
@@ -212,37 +267,85 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_valid_posix_and_windows_absolute_paths() {
-        assert!(is_trusted_absolute_path("/usr/local/share/plantuml.jar"));
-        assert!(is_trusted_absolute_path("/opt/homebrew/bin/dot"));
-        assert!(is_trusted_absolute_path(r"C:\tools\plantuml.jar"));
-        assert!(is_trusted_absolute_path("D:/Graphviz/bin/dot.exe"));
+    fn detects_host_path_style_from_project_roots() {
+        assert_eq!(HostPathStyle::detect_from_absolute_path("/work/demo"), HostPathStyle::Posix);
+        assert_eq!(HostPathStyle::detect_from_absolute_path("/Users/dev/app"), HostPathStyle::Posix);
+        assert_eq!(HostPathStyle::detect_from_absolute_path(r"C:\work\demo"), HostPathStyle::Windows);
+        assert_eq!(HostPathStyle::detect_from_absolute_path("D:/work/demo"), HostPathStyle::Windows);
+        assert_eq!(HostPathStyle::detect_from_absolute_path("relative/dir"), HostPathStyle::Unknown);
+        assert_eq!(HostPathStyle::detect_from_absolute_path(r"\\server\share"), HostPathStyle::Unknown);
+        assert_eq!(HostPathStyle::detect_from_absolute_path(""), HostPathStyle::Unknown);
     }
 
     #[test]
-    fn rejects_relative_traversal_and_unc_paths() {
+    fn validates_paths_strictly_against_posix_host_style() {
+        assert!(is_trusted_absolute_path_for_host(
+            "/usr/local/share/plantuml.jar",
+            HostPathStyle::Posix
+        ));
+        assert!(is_trusted_absolute_path_for_host("/opt/homebrew/bin/dot", HostPathStyle::Posix));
+
         for bad in [
             "",
-            "   ",
             "plantuml.jar",
             "./plantuml.jar",
-            r".\plantuml.jar",
-            "tools/plantuml.jar",
             "../plantuml.jar",
-            "C:plantuml.jar",
-            r"\plantuml.jar",
             "/",
-            "C:\\",
             "/opt/../project/plantuml.jar",
-            r"C:\tools\..\evil\plantuml.jar",
-            r"\\fileserver\share\plantuml.jar",
+            "/opt/./plantuml.jar",
+            "C:/tools/plantuml.jar",
+            r"C:\tools\plantuml.jar",
+            r"/usr/local\plantuml.jar",
             "//fileserver/share/plantuml.jar",
             "/opt/plantuml.jar\n--evil",
         ] {
             assert!(
-                !is_trusted_absolute_path(bad),
-                "expected path to be rejected as untrusted/relative: {bad:?}"
+                !is_trusted_absolute_path_for_host(bad, HostPathStyle::Posix),
+                "expected POSIX host to reject path: {bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn validates_paths_strictly_against_windows_host_style() {
+        assert!(is_trusted_absolute_path_for_host(
+            r"C:\tools\plantuml.jar",
+            HostPathStyle::Windows
+        ));
+        assert!(is_trusted_absolute_path_for_host(
+            "D:/Graphviz/bin/dot.exe",
+            HostPathStyle::Windows
+        ));
+
+        for bad in [
+            "",
+            "plantuml.jar",
+            r".\plantuml.jar",
+            "C:plantuml.jar",
+            r"\plantuml.jar",
+            r"C:\",
+            r"C:\tools\..\evil\plantuml.jar",
+            "/usr/local/share/plantuml.jar",
+            "/opt/bin/dot",
+            r"\\fileserver\share\plantuml.jar",
+            "//fileserver/share/plantuml.jar",
+        ] {
+            assert!(
+                !is_trusted_absolute_path_for_host(bad, HostPathStyle::Windows),
+                "expected Windows host to reject path: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_host_style_fails_closed() {
+        assert!(!is_trusted_absolute_path_for_host(
+            "/usr/local/share/plantuml.jar",
+            HostPathStyle::Unknown
+        ));
+        assert!(!is_trusted_absolute_path_for_host(
+            r"C:\tools\plantuml.jar",
+            HostPathStyle::Unknown
+        ));
     }
 }
