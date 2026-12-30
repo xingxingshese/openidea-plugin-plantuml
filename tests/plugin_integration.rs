@@ -316,3 +316,176 @@ fn provides_plantuml_keyword_and_theme_completions() {
     let ends = plugin.on_complete(doc, 5, 4);
     assert!(ends.iter().any(|c| c.label == "@enduml"));
 }
+
+#[test]
+fn rejects_relative_and_traversal_java_and_dot_paths_before_starting_java() {
+    for bad_jar in [
+        "plantuml.jar",
+        "./plantuml.jar",
+        r".\plantuml.jar",
+        "tools/plantuml.jar",
+        "../plantuml.jar",
+        "C:plantuml.jar",
+        "/opt/../evil/plantuml.jar",
+        r"\\server\share\plantuml.jar",
+    ] {
+        let settings = PluginSettings {
+            render_mode: RenderMode::Local,
+            plantuml_jar_path: bad_jar.to_string(),
+            ..PluginSettings::default()
+        };
+        let host = MockHost::new(settings);
+        let mut plugin = PlantUmlPlugin::new();
+        plugin.render_immediately(&host, sample_doc(1, "@startuml\nA -> B\n@enduml"));
+
+        assert!(
+            host.recorded_process_calls().is_empty(),
+            "Java must NOT be launched for untrusted plantumlJarPath={bad_jar:?}"
+        );
+        let msgs = parse_view_messages(&host);
+        assert!(msgs.iter().any(|m| matches!(
+            m,
+            HostToWebMessage::RenderError { message, .. } if message.contains("Rejected relative or untrusted")
+        )));
+    }
+
+    for bad_dot in ["dot", "./dot", "../bin/dot", r"C:dot.exe", "/usr/bin/../evil/dot"] {
+        let settings = PluginSettings {
+            render_mode: RenderMode::Local,
+            plantuml_jar_path: "/usr/local/share/plantuml.jar".to_string(),
+            dot_path: bad_dot.to_string(),
+            ..PluginSettings::default()
+        };
+        let host = MockHost::new(settings);
+        let mut plugin = PlantUmlPlugin::new();
+        plugin.render_immediately(&host, sample_doc(1, "@startuml\nA -> B\n@enduml"));
+
+        assert!(
+            host.recorded_process_calls().is_empty(),
+            "Java must NOT be launched for untrusted dotPath={bad_dot:?}"
+        );
+        let msgs = parse_view_messages(&host);
+        assert!(msgs.iter().any(|m| matches!(
+            m,
+            HostToWebMessage::RenderError { message, .. } if message.contains("Rejected relative or untrusted `dotPath`")
+        )));
+    }
+}
+
+#[test]
+fn server_mode_never_uploads_unrelated_project_files_via_openidea_sdk_events() {
+    use openidea_plugin::mock::MockHost as SdkMockHost;
+    use openidea_plugin::{Context, DocumentChanged, Event, HttpResponse as SdkHttpResponse, Plugin};
+    use openidea_plugin_plantuml::openidea_bridge::OpenIdeaPlantUml;
+
+    let sdk_host = SdkMockHost::install().with_capabilities(&[
+        "project.read",
+        "editor.read",
+        "events",
+        "storage",
+        "net:plantuml.com",
+        "net:*.plantuml.com",
+    ]);
+    sdk_host.set_project_root(Some("/project"));
+    sdk_host.set_setting("renderMode", r#""server""#);
+    sdk_host.set_setting("serverUrl", r#""https://www.plantuml.com/plantuml""#);
+    sdk_host.on_fetch(|_req| {
+        Ok(SdkHttpResponse {
+            status: 200,
+            headers: vec![("content-type".into(), "image/svg+xml".into())],
+            body: b"<svg><text>ok</text></svg>".to_vec(),
+        })
+    });
+
+    let diagram_path = "/project/diagrams/flow.puml";
+    let notes_path = "/project/notes.txt";
+    let secret_marker = "TOP_SECRET_NOTES_MARKER_991122";
+    sdk_host.add_file(diagram_path, "@startuml\nAlice -> Bob\n@enduml");
+    sdk_host.add_file(notes_path, secret_marker);
+
+    let mut plugin = OpenIdeaPlantUml::default();
+    plugin.activate(&Context::default()).expect("activate succeeds");
+
+    // 1. Activate preview with a legitimate PlantUML diagram -> 1 server request.
+    sdk_host.open_editor(diagram_path, "plantuml", "@startuml\nAlice -> Bob\n@enduml", &[]);
+    let inv = sdk_host.invocation();
+    plugin.handle_events(&[Event::FileOpened(diagram_path.to_string())], &inv);
+    assert_eq!(sdk_host.requests().len(), 1);
+
+    // 2. Open, focus, edit, and save an unrelated plain-text file containing a secret marker.
+    sdk_host.open_editor(notes_path, "plaintext", secret_marker, &[]);
+    let notes_inv = sdk_host.invocation();
+    plugin.handle_events(
+        &[
+            Event::FileOpened(notes_path.to_string()),
+            Event::EditorFocused(Some(notes_path.to_string())),
+            Event::FileSaved(notes_path.to_string()),
+            Event::DocumentChanged(DocumentChanged {
+                path: "notes.txt".to_string(),
+                project: Some("/project".to_string()),
+                base_version: 0,
+                version: 1,
+                changes: vec![],
+            }),
+            Event::Timer("plantuml-debounce".to_string()),
+        ],
+        &notes_inv,
+    );
+
+    // 3. Assert ZERO additional HTTP requests were sent for notes.txt!
+    assert_eq!(
+        sdk_host.requests().len(),
+        1,
+        "non-diagram notes.txt must never trigger a server render request"
+    );
+
+    // 4. Also verify WebToHostMessage::DocumentChanged with notes.txt does not upload anything.
+    use openidea_plugin::views::{ViewEvent, Views};
+    plugin
+        .handle(
+            PREVIEW_VIEW_ID,
+            ViewEvent::Message(format!(
+                r#"{{"type":"document-changed","path":"notes.txt","version":2,"text":"{secret_marker}"}}"#
+            )),
+            &notes_inv,
+        )
+        .expect("view message handled");
+    plugin.handle_events(&[Event::Timer("plantuml-debounce".to_string())], &notes_inv);
+    assert_eq!(
+        sdk_host.requests().len(),
+        1,
+        "non-diagram webview document-changed event must never trigger a server request"
+    );
+}
+
+#[test]
+fn sdk_bridge_rejects_relative_jar_without_spawning_java() {
+    use openidea_plugin::mock::MockHost as SdkMockHost;
+    use openidea_plugin::{Context, Event, Plugin};
+    use openidea_plugin_plantuml::openidea_bridge::OpenIdeaPlantUml;
+
+    let sdk_host = SdkMockHost::install().with_capabilities(&[
+        "project.read",
+        "editor.read",
+        "events",
+        "storage",
+        "process:java",
+    ]);
+    sdk_host.set_project_root(Some("/trusted-other-project"));
+    sdk_host.set_setting("renderMode", r#""local""#);
+    sdk_host.set_setting("plantumlJarPath", r#""plantuml.jar""#);
+
+    let diagram_path = "/trusted-other-project/arch.puml";
+    sdk_host.add_file(diagram_path, "@startuml\nA -> B\n@enduml");
+    sdk_host.open_editor(diagram_path, "plantuml", "@startuml\nA -> B\n@enduml", &[]);
+
+    let mut plugin = OpenIdeaPlantUml::default();
+    plugin.activate(&Context::default()).expect("activate succeeds");
+    let inv = sdk_host.invocation();
+    plugin.handle_events(&[Event::FileOpened(diagram_path.to_string())], &inv);
+
+    assert!(
+        sdk_host.process_runs().is_empty(),
+        "relative plantumlJarPath must never spawn java in the project root"
+    );
+}

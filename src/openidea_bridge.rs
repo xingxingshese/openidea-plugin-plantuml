@@ -293,7 +293,33 @@ impl OpenIdeaPlantUml {
         let _ = sdk_host::schedule(DEBOUNCE_TIMER_ID, debounce_ms.min(u32::MAX as u64) as u32);
     }
 
-    fn read_path_document(ctx: &Invocation<'_>, path: &str) -> Option<EditorDocument> {
+    /// Resolves a path's actual editor language (never fabricating `"plantuml"`) and returns
+    /// `Some(EditorDocument)` only if the file has a supported PlantUML extension or its open
+    /// editor reports language `"plantuml"`. Non-diagram files are rejected BEFORE reading their
+    /// content from the project or editor.
+    fn read_plantuml_path_document(ctx: &Invocation<'_>, path: &str) -> Option<EditorDocument> {
+        let actual_language = Self::detect_open_editor_language(ctx, path);
+        let is_plantuml = actual_language
+            .as_deref()
+            .is_some_and(|lang| lang.eq_ignore_ascii_case("plantuml"))
+            || PlantUmlPlugin::is_plantuml_path(path);
+
+        if !is_plantuml {
+            return None;
+        }
+
+        if let Some(editor) = ctx.editor()
+            && Self::paths_match(&editor.path(), path)
+            && let Ok(doc) = editor.document()
+        {
+            return Some(EditorDocument {
+                path: editor.path(),
+                language_id: editor.language(),
+                content: doc.text,
+                version: doc.version,
+            });
+        }
+
         let project = ctx.project().or_else(|| sdk_host::project_of(path))?;
         let doc = project.document(path).ok().or_else(|| {
             project.read_file(path).ok().map(|text| openidea_plugin::Document {
@@ -303,18 +329,47 @@ impl OpenIdeaPlantUml {
         })?;
         Some(EditorDocument {
             path: path.to_string(),
-            language_id: "plantuml".to_string(),
+            language_id: actual_language.unwrap_or_default(),
             content: doc.text,
             version: doc.version,
         })
+    }
+
+    fn detect_open_editor_language(ctx: &Invocation<'_>, path: &str) -> Option<String> {
+        if let Some(editor) = ctx.editor()
+            && Self::paths_match(&editor.path(), path)
+        {
+            return Some(editor.language());
+        }
+        if let Ok(open) = sdk_host::open_editors() {
+            for ed in open {
+                if Self::paths_match(&ed.path, path) {
+                    return Some(ed.language);
+                }
+            }
+        }
+        None
+    }
+
+    fn paths_match(a: &str, b: &str) -> bool {
+        if a == b {
+            return true;
+        }
+        let norm_a = a.replace('\\', "/");
+        let norm_b = b.replace('\\', "/");
+        if cfg!(windows) {
+            norm_a.eq_ignore_ascii_case(&norm_b)
+        } else {
+            norm_a == norm_b
+        }
     }
 }
 
 impl Plugin for OpenIdeaPlantUml {
     fn activate(&mut self, _ctx: &Context) -> Result<(), SdkError> {
         let _ = sdk_host::subscribe_paths("document-changed", PLANTUML_GLOBS);
-        let _ = sdk_host::subscribe(EventKind::FileOpened);
-        let _ = sdk_host::subscribe(EventKind::FileSaved);
+        let _ = sdk_host::subscribe_paths("file-opened", PLANTUML_GLOBS);
+        let _ = sdk_host::subscribe_paths("file-saved", PLANTUML_GLOBS);
         let _ = sdk_host::subscribe(EventKind::EditorFocused);
         let _ = sdk_host::subscribe(EventKind::SettingsChanged);
         Ok(())
@@ -348,7 +403,7 @@ impl Plugin for OpenIdeaPlantUml {
                         }
                         _ => dc.path.clone(),
                     };
-                    if let Some(doc) = Self::read_path_document(ctx, &full_path)
+                    if let Some(doc) = Self::read_plantuml_path_document(ctx, &full_path)
                         && self.core.on_document_changed(&host, doc).is_some()
                     {
                         self.schedule_debounce(&host);
@@ -358,17 +413,13 @@ impl Plugin for OpenIdeaPlantUml {
                     let _ = self.core.tick(&host);
                 }
                 Event::FileOpened(path) | Event::FileSaved(path) => {
-                    if let Some(doc) = Self::read_path_document(ctx, path)
-                        && PlantUmlPlugin::is_plantuml_document(&doc)
-                    {
-                        self.core.render_immediately(&host, doc);
+                    if let Some(doc) = Self::read_plantuml_path_document(ctx, path) {
+                        let _ = self.core.render_immediately(&host, doc);
                     }
                 }
                 Event::EditorFocused(Some(path)) => {
-                    if let Some(doc) = Self::read_path_document(ctx, path)
-                        && PlantUmlPlugin::is_plantuml_document(&doc)
-                    {
-                        self.core.render_immediately(&host, doc);
+                    if let Some(doc) = Self::read_plantuml_path_document(ctx, path) {
+                        let _ = self.core.render_immediately(&host, doc);
                     }
                 }
                 Event::Other { kind, data } if kind == "settings-changed" => {

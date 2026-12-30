@@ -78,19 +78,52 @@ fn render_local(
         return Err(RenderFailure {
             message: "Local PlantUML JAR path (`plantumlJarPath`) is not configured.".to_string(),
             details: Some(
-                "Set `plantumlJarPath` in Settings -> PlantUML to your local plantuml.jar file."
+                "Set `plantumlJarPath` in Settings -> PlantUML to an absolute path to your local plantuml.jar file."
                     .to_string(),
             ),
             backend: RenderBackendKind::Local,
             can_switch_to_server: allow_server_switch,
             degradation_hint: if allow_server_switch {
                 Some(
-                    "You can switch to PlantUML Server mode with one click, or configure `plantumlJarPath` for offline rendering."
+                    "You can switch to PlantUML Server mode with one click, or configure an absolute `plantumlJarPath` for offline rendering."
                         .to_string(),
                 )
             } else {
-                Some("Configure `plantumlJarPath` or change `renderMode` from `local` to `auto`/`server`.".to_string())
+                Some("Configure an absolute `plantumlJarPath` or change `renderMode` from `local` to `auto`/`server`.".to_string())
             },
+        });
+    }
+
+    if !settings.has_trusted_local_jar() {
+        return Err(RenderFailure {
+            message: "Rejected relative or untrusted `plantumlJarPath` before launching Java."
+                .to_string(),
+            details: Some(format!(
+                "Configured `plantumlJarPath` ('{}') is not a trusted absolute local path. Relative paths, `..` traversal, and network shares are refused to prevent executing project-local JARs.",
+                settings.plantuml_jar_path
+            )),
+            backend: RenderBackendKind::Local,
+            can_switch_to_server: allow_server_switch,
+            degradation_hint: Some(
+                "Configure an absolute local path (e.g. /usr/local/share/plantuml.jar or C:\\tools\\plantuml.jar) in Settings -> PlantUML."
+                    .to_string(),
+            ),
+        });
+    }
+
+    if settings.has_dot_path() && !settings.has_trusted_dot_path() {
+        return Err(RenderFailure {
+            message: "Rejected relative or untrusted `dotPath` before launching Java.".to_string(),
+            details: Some(format!(
+                "Configured `dotPath` ('{}') is not a trusted absolute local path. Relative paths, `..` traversal, and network shares are refused to prevent executing project-local binaries.",
+                settings.dot_path
+            )),
+            backend: RenderBackendKind::Local,
+            can_switch_to_server: allow_server_switch,
+            degradation_hint: Some(
+                "Configure an absolute local path to the Graphviz `dot` executable (e.g. /usr/bin/dot or C:\\Graphviz\\bin\\dot.exe), or leave `dotPath` empty."
+                    .to_string(),
+            ),
         });
     }
 

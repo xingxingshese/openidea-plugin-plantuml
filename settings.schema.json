@@ -27,13 +27,13 @@
     "plantumlJarPath": {
       "type": "string",
       "title": "PlantUML JAR Path",
-      "description": "Absolute path to local plantuml.jar (e.g. /usr/local/share/plantuml.jar or C:\\tools\\plantuml.jar). Required for local rendering.",
+      "description": "Trusted absolute path to local plantuml.jar (e.g. /usr/local/share/plantuml.jar or C:\\tools\\plantuml.jar). Relative paths and `..` segments are rejected for security.",
       "default": ""
     },
     "dotPath": {
       "type": "string",
       "title": "Graphviz dot Executable Path",
-      "description": "Optional path to Graphviz dot executable passed via -graphvizdot to plantuml.jar. Leave empty to let PlantUML auto-detect or use Smetana.",
+      "description": "Optional trusted absolute path to Graphviz dot executable passed via -graphvizdot to plantuml.jar (e.g. /usr/bin/dot or C:\\Graphviz\\bin\\dot.exe). Relative paths are rejected. Leave empty to let PlantUML auto-detect or use Smetana.",
       "default": ""
     },
     "serverUrl": {

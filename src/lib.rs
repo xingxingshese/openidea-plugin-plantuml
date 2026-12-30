@@ -63,16 +63,18 @@ impl PlantUmlPlugin {
         self.pending.is_some()
     }
 
-    /// Checks whether a file path or language ID belongs to PlantUML.
-    pub fn is_plantuml_document(doc: &EditorDocument) -> bool {
-        if doc.language_id.eq_ignore_ascii_case("plantuml") {
-            return true;
-        }
-        let lower = doc.path.to_ascii_lowercase();
+    /// Checks whether a file path has a supported PlantUML file extension.
+    pub fn is_plantuml_path(path: &str) -> bool {
+        let lower = path.trim().to_ascii_lowercase();
         lower.ends_with(".puml")
             || lower.ends_with(".plantuml")
             || lower.ends_with(".iuml")
             || lower.ends_with(".wsd")
+    }
+
+    /// Checks whether a document's actual language ID or file path belongs to PlantUML.
+    pub fn is_plantuml_document(doc: &EditorDocument) -> bool {
+        doc.language_id.eq_ignore_ascii_case("plantuml") || Self::is_plantuml_path(&doc.path)
     }
 
     /// Handles an editor buffer change event:
@@ -114,13 +116,18 @@ impl PlantUmlPlugin {
     }
 
     /// Starts an explicit render immediately (bypassing debounce), e.g. on Refresh or Preview Ready.
-    pub fn render_immediately(&mut self, host: &dyn HostBridge, doc: EditorDocument) -> u64 {
+    ///
+    /// Ignores non-PlantUML documents so unrelated files are never cached or sent to any backend.
+    pub fn render_immediately(&mut self, host: &dyn HostBridge, doc: EditorDocument) -> Option<u64> {
+        if !Self::is_plantuml_document(&doc) {
+            return None;
+        }
         self.pending = None;
         self.latest_generation += 1;
         let generation = self.latest_generation;
         self.last_document = Some(doc.clone());
         self.render_generation_sync(host, &doc, generation);
-        generation
+        Some(generation)
     }
 
     /// Applies an asynchronous render completion with strict anti-out-of-order protection.
@@ -244,9 +251,11 @@ impl PlantUmlPlugin {
                 version,
                 text,
             } => {
+                // Do not fabricate `language_id = "plantuml"`: require a supported PlantUML path
+                // extension before caching or rendering.
                 let doc = EditorDocument {
                     path,
-                    language_id: "plantuml".to_string(),
+                    language_id: String::new(),
                     content: text,
                     version,
                 };

@@ -1,10 +1,11 @@
 id = "xingxingshese.plantuml"
 name = "PlantUML Integration"
-version = "0.1.0"
+version = "0.1.1"
 description = "PlantUML language support, live split preview, dual rendering backends (local plantuml.jar pipe & HTTP PlantUML Server), completion, and SVG/PNG export."
 authors = ["xingxingshese"]
 homepage = "https://github.com/xingxingshese/openidea-plugin-plantuml"
 license = "MIT"
+change-notes = "0.1.1 — Filter file-opened/file-saved/editor-focused/document-changed events strictly to PlantUML files; require trusted absolute paths for plantumlJarPath and dotPath; document project.write export behavior."
 categories = ["languages", "tools"]
 icon = "icon.svg"
 icon-dark = "icon-dark.svg"

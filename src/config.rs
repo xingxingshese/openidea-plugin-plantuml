@@ -135,8 +135,114 @@ impl PluginSettings {
         !self.dot_path.trim().is_empty()
     }
 
+    pub fn has_trusted_local_jar(&self) -> bool {
+        is_trusted_absolute_path(&self.plantuml_jar_path)
+    }
+
+    pub fn has_trusted_dot_path(&self) -> bool {
+        is_trusted_absolute_path(&self.dot_path)
+    }
+
     pub fn is_valid_server_url(&self) -> bool {
         let url = self.server_url.trim();
         url.starts_with("https://") || url.starts_with("http://")
+    }
+}
+
+/// Validates that a configured executable or JAR path is a trusted absolute local path.
+///
+/// Rejects:
+/// - empty paths
+/// - relative paths (`plantuml.jar`, `./plantuml.jar`, `tools/plantuml.jar`)
+/// - Windows drive-relative paths (`C:plantuml.jar`) and root-relative paths (`\plantuml.jar`)
+/// - UNC / network share paths (`\\server\share\...`, `//server/share/...`)
+/// - paths containing `..` parent traversal segments or ASCII control characters
+pub fn is_trusted_absolute_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.chars().any(|c| c.is_control()) {
+        return false;
+    }
+
+    let bytes = trimmed.as_bytes();
+
+    // Reject UNC / network paths (`\\server\...` or `//server/...`).
+    if trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
+        return false;
+    }
+
+    let is_posix_abs = bytes[0] == b'/' && bytes.len() > 1;
+    let is_windows_abs = bytes.len() >= 4
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+
+    if !is_posix_abs && !is_windows_abs {
+        return false;
+    }
+
+    let remainder = if is_windows_abs {
+        &trimmed[3..]
+    } else {
+        &trimmed[1..]
+    };
+
+    if remainder.trim().is_empty() {
+        return false;
+    }
+
+    let mut has_component = false;
+    for segment in remainder.split(['/', '\\']) {
+        if segment.is_empty() {
+            continue;
+        }
+        if segment == ".." || segment == "." {
+            return false;
+        }
+        has_component = true;
+    }
+
+    has_component
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_valid_posix_and_windows_absolute_paths() {
+        assert!(is_trusted_absolute_path("/usr/local/share/plantuml.jar"));
+        assert!(is_trusted_absolute_path("/opt/homebrew/bin/dot"));
+        assert!(is_trusted_absolute_path(r"C:\tools\plantuml.jar"));
+        assert!(is_trusted_absolute_path("D:/Graphviz/bin/dot.exe"));
+    }
+
+    #[test]
+    fn rejects_relative_traversal_and_unc_paths() {
+        for bad in [
+            "",
+            "   ",
+            "plantuml.jar",
+            "./plantuml.jar",
+            r".\plantuml.jar",
+            "tools/plantuml.jar",
+            "../plantuml.jar",
+            "C:plantuml.jar",
+            r"\plantuml.jar",
+            "/",
+            "C:\\",
+            "/opt/../project/plantuml.jar",
+            r"C:\tools\..\evil\plantuml.jar",
+            r"\\fileserver\share\plantuml.jar",
+            "//fileserver/share/plantuml.jar",
+            "/opt/plantuml.jar\n--evil",
+        ] {
+            assert!(
+                !is_trusted_absolute_path(bad),
+                "expected path to be rejected as untrusted/relative: {bad:?}"
+            );
+        }
     }
 }
