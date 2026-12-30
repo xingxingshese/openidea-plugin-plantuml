@@ -1,0 +1,55 @@
+{
+  "properties": {
+    "renderMode": {
+      "type": "string",
+      "title": "Render Mode",
+      "description": "Rendering backend strategy. Auto prefers local plantuml.jar and prompts to switch to Server mode on failure.",
+      "enum": ["auto", "local", "server"],
+      "enumOptions": [
+        {
+          "value": "auto",
+          "label": "Auto",
+          "description": "Prefer local plantuml.jar; suggest one-click fallback to PlantUML Server on failure."
+        },
+        {
+          "value": "local",
+          "label": "Local JAR",
+          "description": "Use local Java + plantuml.jar pipeline only."
+        },
+        {
+          "value": "server",
+          "label": "PlantUML Server",
+          "description": "Use HTTP PlantUML Server (serverUrl) only."
+        }
+      ],
+      "default": "auto"
+    },
+    "plantumlJarPath": {
+      "type": "string",
+      "title": "PlantUML JAR Path",
+      "description": "Absolute path to local plantuml.jar (e.g. /usr/local/share/plantuml.jar or C:\\tools\\plantuml.jar). Required for local rendering.",
+      "default": ""
+    },
+    "dotPath": {
+      "type": "string",
+      "title": "Graphviz dot Executable Path",
+      "description": "Optional path to Graphviz dot executable passed via -graphvizdot to plantuml.jar. Leave empty to let PlantUML auto-detect or use Smetana.",
+      "default": ""
+    },
+    "serverUrl": {
+      "type": "string",
+      "title": "PlantUML Server URL",
+      "description": "Base URL of the PlantUML HTTP server (without trailing /svg or /png). Changing this setting triggers OpenIDEA's setting-derived network approval.",
+      "default": "https://www.plantuml.com/plantuml"
+    },
+    "debounceMs": {
+      "type": "integer",
+      "title": "Preview Debounce Delay (ms)",
+      "description": "Delay in milliseconds after the last editor change before triggering a preview render.",
+      "minimum": 50,
+      "maximum": 5000,
+      "step": 50,
+      "default": 300
+    }
+  }
+}

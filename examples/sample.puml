@@ -1,0 +1,42 @@
+@startuml
+!theme cerulean
+title OpenIDEA PlantUML Integration - Render Pipeline
+autonumber
+
+actor Developer
+participant "OpenIDEA Editor" as Editor
+participant "PlantUML WASM Plugin" as Plugin
+participant "Local plantuml.jar" as LocalJar
+participant "PlantUML Server" as Server
+participant "web/preview.html" as Preview
+
+/'
+  Live split preview flow with debounce,
+  out-of-order cancellation, and SVG sanitization.
+'/
+Developer -> Editor : Edit *.puml / *.plantuml
+Editor -> Plugin : on_document_changed(doc)
+note right of Plugin
+  Debounce by debounceMs (default 300ms)
+  Bump monotonic generation ID
+end note
+
+alt renderMode == auto or local
+  Plugin -> LocalJar : java -jar plantuml.jar -tsvg -pipe
+  alt local render succeeds
+    LocalJar --> Plugin : raw SVG bytes
+  else local JAR missing or Java fails (auto)
+    Plugin -> Preview : render-error (canSwitchToServer = true)
+    Developer -> Preview : Click "Switch to Server Mode"
+    Preview -> Plugin : { type: "switch-to-server" }
+    Plugin -> Server : GET <serverUrl>/svg/<deflate+base64>
+    Server --> Plugin : raw SVG bytes
+  end
+else renderMode == server
+  Plugin -> Server : GET <serverUrl>/svg/<deflate+base64>
+  Server --> Plugin : raw SVG bytes
+end
+
+Plugin -> Plugin : Sanitize SVG (strip script / on* / javascript:)
+Plugin -> Preview : render-result (requestId, clean SVG)
+@enduml

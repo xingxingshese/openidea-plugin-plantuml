@@ -1,0 +1,11 @@
+id = "plantuml"
+name = "PlantUML"
+extensions = ["puml", "plantuml", "iuml", "wsd"]
+line-comment = "'"
+block-comment = ["/'", "'/"]
+indent = { tab-size = 2, insert-spaces = true }
+scratch-template = '''
+@startuml
+$END$
+@enduml
+'''

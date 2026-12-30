@@ -1,0 +1,134 @@
+id = "xingxingshese.plantuml"
+name = "PlantUML Integration"
+version = "0.1.0"
+description = "PlantUML language support, live split preview, dual rendering backends (local plantuml.jar pipe & HTTP PlantUML Server), completion, and SVG/PNG export."
+authors = ["xingxingshese"]
+homepage = "https://github.com/xingxingshese/openidea-plugin-plantuml"
+license = "MIT"
+categories = ["languages", "tools"]
+icon = "icon.svg"
+icon-dark = "icon-dark.svg"
+
+wasm = "dist/plugin.wasm"
+activation = [
+  "on-language:plantuml",
+  "on-view:plantuml.preview",
+]
+
+[engines]
+openidea = "^1.27"
+
+[capabilities]
+required = [
+  "project.read",
+  "editor.read",
+  "events",
+  "storage",
+]
+optional = [
+  "process:java",
+  "net:plantuml.com",
+  "net:*.plantuml.com",
+  "net:setting:serverUrl",
+  "net.http:setting:serverUrl",
+  "project.write",
+]
+
+[[contributes.languages]]
+path = "languages/plantuml.toml"
+
+[[contributes.providers]]
+kinds = ["completion"]
+languages = ["plantuml"]
+
+[[contributes.customEditors]]
+id = "plantuml.preview"
+title = "PlantUML Preview"
+patterns = ["*.puml", "*.plantuml", "*.iuml", "*.wsd"]
+layout = "split"
+web = "web/preview.html"
+priority = "default"
+
+[[contributes.commands]]
+id = "plantuml.open-preview"
+title = "Open PlantUML Split Preview"
+category = "PlantUML"
+
+[[contributes.commands]]
+id = "plantuml.refresh-preview"
+title = "Refresh PlantUML Preview"
+category = "PlantUML"
+
+[[contributes.commands]]
+id = "plantuml.export-svg"
+title = "Export Diagram to SVG"
+category = "PlantUML"
+
+[[contributes.commands]]
+id = "plantuml.export-png"
+title = "Export Diagram to PNG"
+category = "PlantUML"
+
+[[contributes.commands]]
+id = "plantuml.switch-to-server"
+title = "Switch PlantUML Render Mode to Server"
+category = "PlantUML"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "plantuml.open-preview"
+submenu = "PlantUML"
+when = "editorLang == plantuml"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "plantuml.refresh-preview"
+submenu = "PlantUML"
+when = "editorLang == plantuml"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "plantuml.export-svg"
+submenu = "PlantUML"
+when = "editorLang == plantuml"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "plantuml.export-png"
+submenu = "PlantUML"
+when = "editorLang == plantuml"
+
+[[contributes.menus]]
+menu = "customEditor.toolbar"
+view = "plantuml.preview"
+command = "plantuml.refresh-preview"
+
+[[contributes.menus]]
+menu = "customEditor.toolbar"
+view = "plantuml.preview"
+command = "plantuml.export-svg"
+
+[[contributes.menus]]
+menu = "customEditor.toolbar"
+view = "plantuml.preview"
+command = "plantuml.export-png"
+
+[[contributes.menus]]
+menu = "editorTab.context"
+command = "plantuml.open-preview"
+when = "editorLang == plantuml"
+
+[[contributes.menus]]
+menu = "tools"
+command = "plantuml.export-svg"
+when = "editorLang == plantuml"
+
+[[contributes.menus]]
+menu = "tools"
+command = "plantuml.export-png"
+when = "editorLang == plantuml"
+
+[contributes.settings]
+title = "PlantUML"
+group = "languages"
+schema = "settings.schema.json"

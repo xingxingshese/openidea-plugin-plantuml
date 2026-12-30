@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline';"
+  />
+  <title>PlantUML Preview</title>
+  <style>
+    :root {
+      --bg-app: var(--openidea-bg, #1e1f22);
+      --bg-toolbar: var(--openidea-bg-elevated, #2b2d30);
+      --bg-panel: var(--openidea-bg-elevated, #25272b);
+      --bg-canvas: var(--openidea-bg, #1a1b1e);
+      --bg-canvas-paper: #ffffff;
+      --border-subtle: var(--openidea-border, #393b40);
+      --text-primary: var(--openidea-fg, #dfe1e5);
+      --text-secondary: var(--openidea-fg-muted, #9da0a8);
+      --text-muted: var(--openidea-fg-faint, #6f737a);
+      --accent: var(--openidea-accent, #3574f0);
+      --accent-hover: var(--openidea-bg-button-primary-hover, #4a84f5);
+      --danger-bg: rgba(219, 88, 96, 0.16);
+      --danger-border: var(--openidea-danger, #db5860);
+      --danger-text: #f7b0b4;
+      --warn-bg: rgba(224, 175, 104, 0.16);
+      --warn-border: var(--openidea-warning, #e0af68);
+      --warn-text: #f5d8a8;
+      --ok-text: var(--openidea-success, #6aab73);
+      --btn-bg: var(--openidea-bg-button, #35373c);
+      --btn-hover: var(--openidea-bg-hover, #43464d);
+      --shadow-card: 0 8px 28px rgba(0, 0, 0, 0.35);
+      --font-ui: var(--openidea-font-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif);
+      --font-mono: var(--openidea-font-mono, "JetBrains Mono", "Fira Code", Consolas, monospace);
+    }
+
+    html[data-theme="light"] {
+      --bg-app: #f7f8fa;
+      --bg-toolbar: #eef0f4;
+      --bg-panel: #ffffff;
+      --bg-canvas: #e6e8ee;
+      --bg-canvas-paper: #ffffff;
+      --border-subtle: #d3d6de;
+      --text-primary: #1f2329;
+      --text-secondary: #5a606e;
+      --text-muted: #868c9a;
+      --accent: #3574f0;
+      --accent-hover: #2460d8;
+      --danger-bg: #fdeeee;
+      --danger-border: #db5860;
+      --danger-text: #9f222a;
+      --warn-bg: #fff6e5;
+      --warn-border: #d99b26;
+      --warn-text: #7d5200;
+      --ok-text: #2a7e3b;
+      --btn-bg: #ffffff;
+      --btn-hover: #e3e6ed;
+      --shadow-card: 0 6px 20px rgba(15, 23, 42, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-ui);
+      font-size: 12px;
+      user-select: none;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* IntelliJ-like slim toolbar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: var(--bg-toolbar);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border-subtle);
+      margin: 0 4px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: var(--btn-bg);
+      color: var(--text-primary);
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.4;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+
+    button:hover {
+      background: var(--btn-hover);
+    }
+
+    button:active {
+      transform: translateY(0.5px);
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    button.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .zoom-readout {
+      min-width: 44px;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-panel);
+      color: var(--text-secondary);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+
+    .dot.ok {
+      background: var(--ok-text);
+    }
+
+    .dot.loading {
+      background: var(--accent);
+      animation: pulse 1s infinite ease-in-out;
+    }
+
+    .dot.error {
+      background: var(--danger-border);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.4; }
+      50% { opacity: 1; }
+    }
+
+    /* Alert banner for errors & Server fallback */
+    .banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--danger-border);
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      flex-shrink: 0;
+    }
+
+    .banner.visible {
+      display: flex;
+    }
+
+    .banner.warning {
+      border-bottom-color: var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--warn-text);
+    }
+
+    .banner-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      user-select: text;
+    }
+
+    .banner-title {
+      font-weight: 600;
+      word-break: break-word;
+    }
+
+    .banner-hint {
+      font-size: 11px;
+      opacity: 0.92;
+      word-break: break-word;
+    }
+
+    .banner-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    /* Interactive viewport */
+    .viewport {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(circle at 1px 1px, rgba(128, 134, 148, 0.2) 1px, transparent 0);
+      background-size: 18px 18px;
+      cursor: grab;
+    }
+
+    .viewport.dragging {
+      cursor: grabbing;
+    }
+
+    .stage {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+
+    .diagram-card {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      border-radius: 6px;
+      background: var(--bg-canvas-paper);
+      box-shadow: var(--shadow-card);
+      transition: background 150ms ease, filter 150ms ease;
+    }
+
+    .diagram-card.dark-surface {
+      background: #23252a;
+    }
+
+    .diagram-card.invert-dark {
+      background: #1c1e22;
+      filter: invert(0.9) hue-rotate(180deg);
+    }
+
+    .diagram-card svg {
+      display: block;
+      max-width: none;
+      height: auto;
+    }
+
+    .diagram-card img {
+      display: block;
+      max-width: none;
+      pointer-events: none;
+    }
+
+    .empty-state {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      color: var(--text-secondary);
+      text-align: center;
+      padding: 24px;
+      pointer-events: none;
+    }
+
+    .empty-state h3 {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .empty-state p {
+      margin: 0;
+      max-width: 360px;
+      line-height: 1.5;
+    }
+
+    /* Collapsible log / error drawer */
+    .log-drawer {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-panel);
+      height: 160px;
+      flex-shrink: 0;
+    }
+
+    .log-drawer.collapsed {
+      display: none;
+    }
+
+    .log-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-toolbar);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .log-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.5;
+      user-select: text;
+    }
+
+    .log-entry {
+      display: flex;
+      gap: 8px;
+      padding: 2px 0;
+      border-bottom: 1px dashed rgba(128, 134, 148, 0.15);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-time {
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .log-level {
+      flex-shrink: 0;
+      font-weight: 600;
+      text-transform: uppercase;
+      min-width: 44px;
+    }
+
+    .log-level.info { color: var(--accent); }
+    .log-level.ok { color: var(--ok-text); }
+    .log-level.warn { color: var(--warn-border); }
+    .log-level.error { color: var(--danger-border); }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 3px 10px;
+      background: var(--bg-toolbar);
+      border-top: 1px solid var(--border-subtle);
+      font-size: 11px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="toolbar" role="toolbar" aria-label="PlantUML Preview Controls">
+      <div class="toolbar-group">
+        <button id="btn-refresh" title="Refresh diagram (R)">&#x21BB; Refresh</button>
+        <div class="divider"></div>
+        <button id="btn-zoom-out" title="Zoom Out (-)">&minus;</button>
+        <span id="zoom-readout" class="zoom-readout">100%</span>
+        <button id="btn-zoom-in" title="Zoom In (+)">+</button>
+        <button id="btn-zoom-reset" title="Reset 100% (0)">1:1</button>
+        <button id="btn-zoom-fit" title="Fit to Viewport (F)">Fit</button>
+        <div class="divider"></div>
+        <button id="btn-surface" title="Cycle diagram paper surface (Paper / Dark / Auto-Invert)">Surface: Paper</button>
+      </div>
+
+      <div class="toolbar-group">
+        <span id="backend-badge" class="badge" title="Active render backend">
+          <span id="status-dot" class="dot"></span>
+          <span id="backend-label">Idle</span>
+        </span>
+        <div class="divider"></div>
+        <button id="btn-export-svg" title="Export diagram as SVG">Export SVG</button>
+        <button id="btn-export-png" title="Export diagram as PNG">Export PNG</button>
+        <button id="btn-toggle-logs" title="Toggle error and render log panel">Logs (<span id="log-count">0</span>)</button>
+      </div>
+    </header>
+
+    <section id="alert-banner" class="banner" role="alert">
+      <div class="banner-text">
+        <div id="alert-title" class="banner-title"></div>
+        <div id="alert-hint" class="banner-hint"></div>
+      </div>
+      <div class="banner-actions">
+        <button id="btn-switch-server" class="primary" style="display: none;">Switch to Server Mode</button>
+        <button id="btn-dismiss-alert">Dismiss</button>
+      </div>
+    </section>
+
+    <main id="viewport" class="viewport" tabindex="0" aria-label="Diagram Canvas">
+      <div id="stage" class="stage" style="display: none;">
+        <div id="diagram-card" class="diagram-card"></div>
+      </div>
+      <div id="empty-state" class="empty-state">
+        <h3>PlantUML Live Preview</h3>
+        <p>Edit a <code>.puml</code> / <code>.plantuml</code> / <code>.iuml</code> / <code>.wsd</code> file to render your diagram. Use mouse wheel to zoom and drag to pan.</p>
+      </div>
+    </main>
+
+    <section id="log-drawer" class="log-drawer collapsed" aria-label="Render Log Panel">
+      <div class="log-header">
+        <span>PlantUML Render &amp; Diagnostic Logs</span>
+        <div class="toolbar-group">
+          <button id="btn-clear-logs">Clear</button>
+          <button id="btn-close-logs">Close</button>
+        </div>
+      </div>
+      <div id="log-body" class="log-body"></div>
+    </section>
+
+    <footer class="status-bar">
+      <span id="status-file">No document loaded</span>
+      <span id="status-metrics">Ready</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // ---------- OpenIDEA Host Messaging Bridge ----------
+      function sendToHost(payload) {
+        const serialized = JSON.stringify(payload);
+        if (window.openidea && typeof window.openidea.postMessage === "function") {
+          window.openidea.postMessage(serialized);
+        } else if (window.parent && window.parent !== window) {
+          window.parent.postMessage(serialized, "*");
+        }
+      }
+
+      function subscribeHost(handler) {
+        const dispatch = (raw) => {
+          try {
+            const msg = typeof raw === "string" ? JSON.parse(raw) : raw;
+            if (msg && typeof msg.type === "string") {
+              handler(msg);
+            }
+          } catch (err) {
+            appendLog("error", "Failed to parse host message: " + String(err));
+          }
+        };
+
+        if (window.openidea && typeof window.openidea.onMessage === "function") {
+          window.openidea.onMessage(dispatch);
+        }
+        window.addEventListener("message", (event) => {
+          dispatch(event.data);
+        });
+      }
+
+      // ---------- Defense-in-Depth Client SVG Sanitizer ----------
+      const FORBIDDEN_TAGS = new Set([
+        "script",
+        "foreignobject",
+        "iframe",
+        "object",
+        "embed",
+        "applet",
+        "meta",
+        "link",
+        "base",
+      ]);
+
+      function isDangerousUri(value) {
+        const normalized = String(value || "").replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+        return (
+          normalized.startsWith("javascript:") ||
+          normalized.startsWith("vbscript:") ||
+          normalized.startsWith("data:text/html") ||
+          normalized.startsWith("data:application/xhtml")
+        );
+      }
+
+      function sanitizeSvgToElement(svgText) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(String(svgText || ""), "image/svg+xml");
+        const parserError = doc.querySelector("parsererror");
+        const root = doc.documentElement;
+        if (parserError || !root || root.tagName.toLowerCase() !== "svg") {
+          throw new Error("Invalid SVG payload returned by renderer.");
+        }
+
+        const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+        const toRemove = [];
+        let node = root;
+        while (node) {
+          const tag = node.tagName.toLowerCase();
+          if (FORBIDDEN_TAGS.has(tag)) {
+            toRemove.push(node);
+          } else {
+            const attrs = Array.from(node.attributes);
+            for (const attr of attrs) {
+              const name = attr.name.toLowerCase();
+              if (name.startsWith("on")) {
+                node.removeAttribute(attr.name);
+              } else if (
+                (name === "href" || name === "xlink:href" || name === "src") &&
+                isDangerousUri(attr.value)
+              ) {
+                node.removeAttribute(attr.name);
+              }
+            }
+          }
+          node = walker.nextNode();
+        }
+
+        for (const bad of toRemove) {
+          if (bad.parentNode) {
+            bad.parentNode.removeChild(bad);
+          }
+        }
+
+        return document.importNode(root, true);
+      }
+
+      // ---------- UI State & DOM Refs ----------
+      const state = {
+        scale: 1,
+        tx: 24,
+        ty: 24,
+        dragging: false,
+        dragStartX: 0,
+        dragStartY: 0,
+        dragOriginTx: 0,
+        dragOriginTy: 0,
+        lastRequestId: 0,
+        hasDiagram: false,
+        surfaceMode: 0, // 0: paper, 1: dark, 2: invert-dark
+        logCount: 0,
+      };
+
+      const els = {
+        viewport: document.getElementById("viewport"),
+        stage: document.getElementById("stage"),
+        card: document.getElementById("diagram-card"),
+        emptyState: document.getElementById("empty-state"),
+        zoomReadout: document.getElementById("zoom-readout"),
+        statusDot: document.getElementById("status-dot"),
+        backendLabel: document.getElementById("backend-label"),
+        alertBanner: document.getElementById("alert-banner"),
+        alertTitle: document.getElementById("alert-title"),
+        alertHint: document.getElementById("alert-hint"),
+        btnSwitchServer: document.getElementById("btn-switch-server"),
+        btnDismissAlert: document.getElementById("btn-dismiss-alert"),
+        btnRefresh: document.getElementById("btn-refresh"),
+        btnZoomOut: document.getElementById("btn-zoom-out"),
+        btnZoomIn: document.getElementById("btn-zoom-in"),
+        btnZoomReset: document.getElementById("btn-zoom-reset"),
+        btnZoomFit: document.getElementById("btn-zoom-fit"),
+        btnSurface: document.getElementById("btn-surface"),
+        btnExportSvg: document.getElementById("btn-export-svg"),
+        btnExportPng: document.getElementById("btn-export-png"),
+        btnToggleLogs: document.getElementById("btn-toggle-logs"),
+        btnClearLogs: document.getElementById("btn-clear-logs"),
+        btnCloseLogs: document.getElementById("btn-close-logs"),
+        logDrawer: document.getElementById("log-drawer"),
+        logBody: document.getElementById("log-body"),
+        logCount: document.getElementById("log-count"),
+        statusFile: document.getElementById("status-file"),
+        statusMetrics: document.getElementById("status-metrics"),
+      };
+
+      // ---------- Theme Sync ----------
+      function applyTheme(theme) {
+        const normalized = theme === "light" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", normalized);
+      }
+
+      if (window.openidea && window.openidea.theme) {
+        applyTheme(window.openidea.theme.dark ? "dark" : "light");
+      } else if (window.matchMedia) {
+        const media = window.matchMedia("(prefers-color-scheme: light)");
+        applyTheme(media.matches ? "light" : "dark");
+        media.addEventListener("change", (e) => {
+          applyTheme(e.matches ? "light" : "dark");
+        });
+      }
+      if (window.openidea && typeof window.openidea.onThemeChange === "function") {
+        window.openidea.onThemeChange((nextTheme) => {
+          applyTheme(nextTheme && nextTheme.dark ? "dark" : "light");
+        });
+      }
+
+      // ---------- Native Export Download via window.openidea.saveFile ----------
+      async function handleExportDownload(msg) {
+        const isPng = msg.format === "png";
+        let data;
+        if (isPng) {
+          const bin = atob(String(msg.content || "").replace(/\s+/g, ""));
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i);
+          }
+          data = bytes;
+        } else {
+          data = String(msg.content || "");
+        }
+
+        if (window.openidea && typeof window.openidea.saveFile === "function") {
+          try {
+            const saved = await window.openidea.saveFile({
+              name: msg.fileName || (isPng ? "diagram.png" : "diagram.svg"),
+              data,
+              filters: [
+                isPng
+                  ? { name: "PNG Image", extensions: ["png"] }
+                  : { name: "SVG Vector", extensions: ["svg"] },
+              ],
+            });
+            if (saved) {
+              appendLog("ok", "Saved " + msg.format.toUpperCase() + " to " + saved);
+            } else {
+              appendLog("info", "Export cancelled by user.");
+            }
+          } catch (err) {
+            appendLog("error", "Save dialog failed: " + String(err));
+          }
+        } else {
+          appendLog("info", "Prepared " + msg.format.toUpperCase() + " export payload (" + (msg.fileName || "diagram") + ")");
+        }
+      }
+
+      // ---------- Logging & Alerts ----------
+      function appendLog(level, message) {
+        const row = document.createElement("div");
+        row.className = "log-entry";
+
+        const time = document.createElement("span");
+        time.className = "log-time";
+        time.textContent = new Date().toTimeString().slice(0, 8);
+
+        const lvl = document.createElement("span");
+        lvl.className = "log-level " + level;
+        lvl.textContent = level;
+
+        const text = document.createElement("span");
+        text.textContent = String(message);
+
+        row.appendChild(time);
+        row.appendChild(lvl);
+        row.appendChild(text);
+        els.logBody.appendChild(row);
+        els.logBody.scrollTop = els.logBody.scrollHeight;
+
+        state.logCount += 1;
+        els.logCount.textContent = String(state.logCount);
+      }
+
+      function showBanner(opts) {
+        els.alertTitle.textContent = opts.title || "";
+        els.alertHint.textContent = opts.hint || "";
+        els.alertBanner.classList.toggle("warning", Boolean(opts.warning));
+        els.alertBanner.classList.add("visible");
+        els.btnSwitchServer.style.display = opts.canSwitchToServer ? "inline-flex" : "none";
+      }
+
+      function hideBanner() {
+        els.alertBanner.classList.remove("visible");
+      }
+
+      function setStatus(kind, label) {
+        els.statusDot.className = "dot " + kind;
+        els.backendLabel.textContent = label;
+      }
+
+      // ---------- Transform (Zoom & Pan) ----------
+      function clamp(val, min, max) {
+        return Math.min(max, Math.max(min, val));
+      }
+
+      function applyTransform() {
+        els.stage.style.transform =
+          "translate(" + state.tx.toFixed(1) + "px, " + state.ty.toFixed(1) + "px) scale(" + state.scale.toFixed(4) + ")";
+        els.zoomReadout.textContent = Math.round(state.scale * 100) + "%";
+      }
+
+      function zoomAt(factor, pivotX, pivotY) {
+        const prevScale = state.scale;
+        const nextScale = clamp(prevScale * factor, 0.1, 8.0);
+        const ratio = nextScale / prevScale;
+        state.tx = pivotX - (pivotX - state.tx) * ratio;
+        state.ty = pivotY - (pivotY - state.ty) * ratio;
+        state.scale = nextScale;
+        applyTransform();
+      }
+
+      function fitToViewport() {
+        if (!state.hasDiagram) return;
+        const vp = els.viewport.getBoundingClientRect();
+        const naturalW = els.card.offsetWidth || 1;
+        const naturalH = els.card.offsetHeight || 1;
+        const pad = 32;
+        const fitScale = clamp(
+          Math.min((vp.width - pad) / naturalW, (vp.height - pad) / naturalH, 1.0),
+          0.1,
+          4.0
+        );
+        state.scale = fitScale;
+        state.tx = Math.max(16, (vp.width - naturalW * fitScale) / 2);
+        state.ty = Math.max(16, (vp.height - naturalH * fitScale) / 2);
+        applyTransform();
+      }
+
+      function resetZoom() {
+        if (!state.hasDiagram) return;
+        const vp = els.viewport.getBoundingClientRect();
+        const naturalW = els.card.offsetWidth || 1;
+        state.scale = 1.0;
+        state.tx = Math.max(16, (vp.width - naturalW) / 2);
+        state.ty = 24;
+        applyTransform();
+      }
+
+      // ---------- Render Handling ----------
+      function handleRenderResult(msg) {
+        const reqId = Number(msg.requestId || 0);
+        if (reqId > 0 && reqId < state.lastRequestId) {
+          appendLog("info", "Ignored stale render response #" + reqId + " (latest #" + state.lastRequestId + ")");
+          return;
+        }
+        state.lastRequestId = Math.max(state.lastRequestId, reqId);
+
+        const isFirst = !state.hasDiagram;
+        try {
+          els.card.innerHTML = "";
+          if (msg.format === "png") {
+            const img = document.createElement("img");
+            img.alt = "PlantUML Diagram";
+            img.src = "data:image/png;base64," + String(msg.content || "").replace(/\s+/g, "");
+            els.card.appendChild(img);
+          } else {
+            const safeSvg = sanitizeSvgToElement(msg.content);
+            els.card.appendChild(safeSvg);
+          }
+
+          state.hasDiagram = true;
+          els.emptyState.style.display = "none";
+          els.stage.style.display = "block";
+          hideBanner();
+
+          const backendText = msg.backend === "local" ? "Local JAR" : "PlantUML Server";
+          setStatus("ok", backendText);
+          if (msg.documentPath) {
+            els.statusFile.textContent = msg.documentPath;
+          }
+          els.statusMetrics.textContent =
+            "Rendered #" + reqId + " via " + backendText + " in " + (msg.elapsedMs || 0) + " ms";
+
+          appendLog("ok", "Render #" + reqId + " succeeded (" + backendText + ", " + (msg.elapsedMs || 0) + " ms)");
+
+          if (Array.isArray(msg.warnings) && msg.warnings.length > 0) {
+            for (const warn of msg.warnings) {
+              appendLog("warn", warn);
+            }
+          }
+
+          if (isFirst) {
+            requestAnimationFrame(fitToViewport);
+          }
+        } catch (err) {
+          setStatus("error", "Render Error");
+          showBanner({
+            title: "Failed to mount diagram output",
+            hint: String(err),
+            canSwitchToServer: false,
+          });
+          appendLog("error", "Mount error: " + String(err));
+        }
+      }
+
+      function handleRenderError(msg) {
+        const reqId = Number(msg.requestId || 0);
+        if (reqId > 0 && reqId < state.lastRequestId) {
+          return;
+        }
+        state.lastRequestId = Math.max(state.lastRequestId, reqId);
+        setStatus("error", msg.backend === "local" ? "Local Error" : "Server Error");
+        showBanner({
+          title: msg.message || "PlantUML render failed",
+          hint: msg.degradationHint || msg.details || "",
+          canSwitchToServer: Boolean(msg.canSwitchToServer),
+        });
+        appendLog("error", (msg.message || "Render failed") + (msg.details ? "\n" + msg.details : ""));
+        if (msg.degradationHint) {
+          appendLog("warn", "Hint: " + msg.degradationHint);
+        }
+        els.logDrawer.classList.remove("collapsed");
+      }
+
+      // ---------- Event Listeners ----------
+      els.viewport.addEventListener("wheel", (e) => {
+        if (!state.hasDiagram) return;
+        e.preventDefault();
+        const rect = els.viewport.getBoundingClientRect();
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        zoomAt(factor, e.clientX - rect.left, e.clientY - rect.top);
+      }, { passive: false });
+
+      els.viewport.addEventListener("mousedown", (e) => {
+        if (e.button !== 0 || !state.hasDiagram) return;
+        state.dragging = true;
+        state.dragStartX = e.clientX;
+        state.dragStartY = e.clientY;
+        state.dragOriginTx = state.tx;
+        state.dragOriginTy = state.ty;
+        els.viewport.classList.add("dragging");
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        if (!state.dragging) return;
+        state.tx = state.dragOriginTx + (e.clientX - state.dragStartX);
+        state.ty = state.dragOriginTy + (e.clientY - state.dragStartY);
+        applyTransform();
+      });
+
+      window.addEventListener("mouseup", () => {
+        if (!state.dragging) return;
+        state.dragging = false;
+        els.viewport.classList.remove("dragging");
+      });
+
+      els.viewport.addEventListener("dblclick", fitToViewport);
+
+      els.viewport.addEventListener("keydown", (e) => {
+        const rect = els.viewport.getBoundingClientRect();
+        if (e.key === "+" || e.key === "=") zoomAt(1.15, rect.width / 2, rect.height / 2);
+        else if (e.key === "-") zoomAt(1 / 1.15, rect.width / 2, rect.height / 2);
+        else if (e.key === "0") resetZoom();
+        else if (e.key === "f" || e.key === "F") fitToViewport();
+        else if (e.key === "r" || e.key === "R") sendToHost({ type: "refresh" });
+      });
+
+      els.btnZoomIn.addEventListener("click", () => {
+        const rect = els.viewport.getBoundingClientRect();
+        zoomAt(1.2, rect.width / 2, rect.height / 2);
+      });
+      els.btnZoomOut.addEventListener("click", () => {
+        const rect = els.viewport.getBoundingClientRect();
+        zoomAt(1 / 1.2, rect.width / 2, rect.height / 2);
+      });
+      els.btnZoomReset.addEventListener("click", resetZoom);
+      els.btnZoomFit.addEventListener("click", fitToViewport);
+
+      const SURFACE_LABELS = ["Surface: Paper", "Surface: Dark", "Surface: Invert"];
+      els.btnSurface.addEventListener("click", () => {
+        state.surfaceMode = (state.surfaceMode + 1) % 3;
+        els.card.classList.toggle("dark-surface", state.surfaceMode === 1);
+        els.card.classList.toggle("invert-dark", state.surfaceMode === 2);
+        els.btnSurface.textContent = SURFACE_LABELS[state.surfaceMode];
+      });
+
+      els.btnRefresh.addEventListener("click", () => sendToHost({ type: "refresh" }));
+      els.btnExportSvg.addEventListener("click", () => sendToHost({ type: "export-svg" }));
+      els.btnExportPng.addEventListener("click", () => sendToHost({ type: "export-png" }));
+      els.btnSwitchServer.addEventListener("click", () => {
+        appendLog("info", "Requesting switch to PlantUML Server mode...");
+        sendToHost({ type: "switch-to-server" });
+      });
+      els.btnDismissAlert.addEventListener("click", hideBanner);
+
+      els.btnToggleLogs.addEventListener("click", () => {
+        els.logDrawer.classList.toggle("collapsed");
+      });
+      els.btnCloseLogs.addEventListener("click", () => {
+        els.logDrawer.classList.add("collapsed");
+      });
+      els.btnClearLogs.addEventListener("click", () => {
+        els.logBody.innerHTML = "";
+        state.logCount = 0;
+        els.logCount.textContent = "0";
+      });
+
+      // ---------- Subscribe to Host Messages ----------
+      subscribeHost((msg) => {
+        switch (msg.type) {
+          case "theme-changed":
+            applyTheme(msg.theme);
+            break;
+          case "render-start":
+            setStatus("loading", "Rendering...");
+            if (msg.documentPath) {
+              els.statusFile.textContent = msg.documentPath;
+            }
+            els.statusMetrics.textContent = "Rendering #" + (msg.requestId || 0) + "...";
+            break;
+          case "render-result":
+            handleRenderResult(msg);
+            break;
+          case "render-error":
+            handleRenderError(msg);
+            break;
+          case "config-updated":
+            appendLog("info", "Settings updated: renderMode=" + msg.renderMode + ", debounceMs=" + msg.debounceMs);
+            break;
+          case "export-result":
+            if (msg.ok) {
+              appendLog("ok", "Exported " + msg.format.toUpperCase() + " to " + msg.outputPath);
+            } else {
+              appendLog("error", "Export failed: " + (msg.error || "Unknown error"));
+              showBanner({
+                title: "Export failed",
+                hint: msg.error || "Unable to export diagram.",
+                warning: true,
+              });
+            }
+            break;
+          case "export-download":
+            handleExportDownload(msg);
+            break;
+          default:
+            appendLog("info", "Unhandled message type: " + msg.type);
+        }
+      });
+
+      // Subscribe to OpenIDEA custom editor document live changes when running inside split editor
+      if (window.openidea && window.openidea.document) {
+        let currentName = "diagram.puml";
+        if (typeof window.openidea.document.get === "function") {
+          Promise.resolve(window.openidea.document.get())
+            .then((doc) => {
+              if (doc && typeof doc.text === "string") {
+                currentName = doc.name || currentName;
+                els.statusFile.textContent = currentName;
+                sendToHost({
+                  type: "document-changed",
+                  path: currentName,
+                  version: Number(doc.version || 0),
+                  text: doc.text,
+                });
+              }
+            })
+            .catch(() => {});
+        }
+        if (typeof window.openidea.document.onChange === "function") {
+          window.openidea.document.onChange((change) => {
+            if (change && typeof change.text === "string") {
+              sendToHost({
+                type: "document-changed",
+                path: currentName,
+                version: Number(change.version || 0),
+                text: change.text,
+              });
+            }
+          });
+        }
+      }
+
+      // Expose testable helpers on window for headless verification
+      window.__plantumlPreview = {
+        sanitizeSvgToElement,
+        handleRenderResult,
+        handleRenderError,
+        getState: () => ({ ...state }),
+      };
+
+      // Notify OpenIDEA host that webview is ready to receive initial diagram
+      sendToHost({ type: "ready" });
+    })();
+  </script>
+</body>
+</html>
